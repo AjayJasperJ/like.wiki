@@ -6,11 +6,11 @@ This guide explains how developers can build clean, robust **Services** and **Re
 
 ```mermaid
 graph TD
-    UI[UI / State Management (Provider, BLoC, Riverpod)] --> Repositories[Repository Layer]
-    Repositories --> Storage[Local Storage / Token Storage]
+    UI["UI / State Management (Provider, BLoC, Riverpod)"] --> Repositories[Repository Layer]
+    Repositories --> Storage["Local Storage / Token Storage"]
     Repositories --> Services[Custom API Services]
     Services --> LikeBaseApiService[LikeBaseApiService]
-    LikeBaseApiService --> Engine[LIKE Network Engine / Dio]
+    LikeBaseApiService --> Engine["LIKE Network Engine / Dio"]
 ```
 
 - **Services Layer**: Extends `LikeBaseApiService`. Responsible for issuing HTTP requests (`get`, `post`, `put`, `patch`, `delete`, `multipart`), configuring request parameters (`withAuth`, `disableCache`, `offlineSync`), and parsing raw JSON responses into typed models.
@@ -21,6 +21,22 @@ graph TD
 ## 2. Building the Service Layer (`LikeBaseApiService`)
 
 To build an API service, extend `LikeBaseApiService`. This grants instant access to all core HTTP verbs, automatic error handling via `ApiResult`, and helper extension functions like `.mapSync(...)` and `jsonMap(...)`.
+
+### Response Mapping Extensions (`mapSync` vs `mapAsync`)
+
+`package:like` provides extension methods on `Future<ApiResult<Response>>` ([like_api_result.dart](file:///home/ja5p3r/Projects/packages/like/lib/src/models/like_api_result.dart#L186-L198)) to streamline JSON parsing and model conversion:
+
+1. **`.mapSync(mapper)`**:
+   - Executes JSON parsing and factory conversion **synchronously on the main UI isolate/thread**.
+   - Ideal for small payloads, simple JSON objects, or primitive maps.
+   - Example: `.mapSync((response) => User.fromJson(jsonMap(response.data)))`
+
+2. **`.mapAsync(mapper)`**:
+   - Offloads heavy JSON decoding and object construction to a **separate background isolate** via Flutter's `compute`.
+   - Ideal for large payloads, deep nested JSON arrays, paginated feeds, or complex data mapping to prevent UI thread frame drops / jank.
+   - Example: `.mapAsync((data) => PaginatedPosts.fromJson(jsonMap(data)))`
+
+---
 
 ### Inherited HTTP Methods & Parameters
 
