@@ -1,12 +1,24 @@
-This document details how to initialize, configure, and use the **LIKE** package in your Flutter application based on the setup in `example/lib`.
+This document explains how to initialize, configure, and integrate the **LIKE** package (`package:like/like.dart`) into any Flutter project.
 
 ---
 
 ## 1. Overview of Initialization Architecture
 
-The **LIKE** package utilizes a **two-tier initialization strategy**:
-1. **Pre-App Engine Startup** (`LikeService.init`) in [bootstrap.dart](file:///home/ja5p3r/Projects/packages/like/example/lib/bootstrap.dart#L11-L33)
-2. **Declarative Root Coordinator Widget** (`Like`) in [app.dart](file:///home/ja5p3r/Projects/packages/like/example/lib/app.dart#L26-L39)
+The **LIKE** package uses a **two-tier initialization model**:
+
+1. **Pre-App Engine Startup (`LikeService.init`)**: Initializes Dio clients, default headers, caching policies, loggers, and base URLs asynchronously before `runApp()`.
+2. **Declarative Root Coordinator (`Like` Widget)**: Wraps your widget tree to dynamically manage connectivity listeners, notification toasts, state-management auth bindings, and developer HUD overlays.
+
+```mermaid
+graph TD
+    A[main.dart] -->|1. Call await bootstrap/init| B[LikeService.init]
+    B -->|2. Configures Dio & Engine| C[LikeClient / LikeConfig]
+    A -->|3. runApp| D[MaterialApp]
+    D -->|4. Wrap home| E[Like Widget Wrapper]
+    E --> F[Connectivity Toast Monitoring]
+    E --> G[Auth Interceptors & Token Callbacks]
+    E --> H[Developer HUD / devTool Overlays]
+```
 
 ---
 
@@ -14,70 +26,86 @@ The **LIKE** package utilizes a **two-tier initialization strategy**:
 
 ### Method 1: Programmatic Engine Initialization (`LikeService.init`)
 
-Called asynchronously before `runApp()` inside `bootstrap.dart` to setup low-level engine defaults, HTTP clients, logging, and timeouts.
+Call `LikeService.init(...)` inside an `async` bootstrap function before calling `runApp()`. This pre-warms the HTTP clients and configures all underlying networking behaviors.
 
 ```dart
-// example/lib/bootstrap.dart
-Future<void> bootstrap() async {
+import 'package:flutter/material.dart';
+import 'package:like/like.dart';
+
+Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
 
+  // Initialize the LIKE engine core configuration
   await LikeService.init(
     config: LikeConfig(
-      projectName: AppConstants.projectName,
-      baseUrl: ApiUrls.baseUrl,
+      projectName: 'MyFlutterApp',
+      baseUrl: 'https://api.example.com/v1',
       supportWeb: true,
       withAuthByDefault: false,
-      cacheEnabled: false,
+      cacheEnabled: true,
       enableLogging: true,
       compactApiLogs: false,
-      receiveTimeout: AppConstants.requestTimeout,
+      receiveTimeout: const Duration(seconds: 30),
+      sendTimeout: const Duration(seconds: 30),
       toastConfig: LikeToastConfig(
-        connected: (message) => debugPrint('Connected: $message'),
-        disconnected: (message) => debugPrint('Disconnected: $message'),
-        resync: (message, progress) => debugPrint('Resync: $message ($progress)'),
+        connected: (message) => debugPrint('Network Online: $message'),
+        disconnected: (message) => debugPrint('Network Offline: $message'),
+        resync: (message, progress) => debugPrint('Syncing Data: $message ($progress)'),
       ),
     ),
   );
+
+  runApp(const MyApp());
 }
 ```
 
 ---
 
-### Method 2: Declarative Root Widget (`Like` Widget Wrapper)
+### Method 2: Declarative Root Coordinator (`Like` Widget)
 
-Wraps the main application tree (such as `MaterialApp.home`) inside [app.dart](file:///home/ja5p3r/Projects/packages/like/example/lib/app.dart) to bind dynamic runtime features like network connectivity toast notifications, state management token callbacks, and debug HUD tools.
+Wrap your `MaterialApp` home screen (or root navigator) with the `Like` widget ([like_root.dart](file:///home/ja5p3r/Projects/packages/like/lib/src/widgets/like_root.dart#L15-L48)). This registers runtime authentication providers, token callbacks, and automatic network connection listener toasts.
 
 ```dart
-// example/lib/app.dart
-MaterialApp(
-  navigatorObservers: [likeRouteObserver],
-  home: Like(
-    showConnectivityToasts: true,
-    authConfig: LikeAuthConfig(
-      getToken: () async => authProvider.token,
-      refreshToken: () async => authProvider.refreshToken(),
-      onLogout: () => authProvider.logout(),
-    ),
-    toastConfig: LikeToastConfig(
-      connected: (msg) => showCustomSnackBar(msg),
-    ),
-    devTool: (child) => DebugOverlayWrapper(child: child), // Developer HUD / Dashboard
-    child: const HomeScreen(),
-  ),
-);
+import 'package:flutter/material.dart';
+import 'package:like/like.dart';
+
+class MyApp extends StatelessWidget {
+  const MyApp({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    return MaterialApp(
+      title: 'My Flutter App',
+      // Attach the likeRouteObserver for route-based lifecycle events
+      navigatorObservers: [likeRouteObserver],
+      home: Like(
+        showConnectivityToasts: true,
+        // Bind dynamic auth callbacks to your app's state management
+        authConfig: LikeAuthConfig(
+          getToken: () async => await myAuthStorage.getAccessToken(),
+          refreshToken: () async => await myAuthStorage.refreshTokens(),
+          onLogout: () => myAuthStorage.handleSessionExpired(),
+        ),
+        // Optional developer HUD or debugging tools wrapper
+        devTool: (child) => MyDevDashboardOverlay(child: child),
+        child: const HomeScreen(),
+      ),
+    );
+  }
+}
 ```
 
 ---
 
 ## 3. Benefits of Initialization Methods & Widgets
 
-### Benefits of `LikeService.init(...)` (Pre-App Startup)
-- **Zero Race Conditions**: Network clients, Dio interceptors, base URLs, and logging options are fully configured before any UI widgets mount or trigger API calls.
-- **Fail-Fast Configuration**: Catches invalid configurations (such as malformed URLs or timeouts) during initial application boot.
-- **Global Defaults**: Sets standard policies for caching, logging formats, and default authentication requirements across the entire app.
+### Benefits of `LikeService.init(...)`
+- **Zero Race Conditions**: The HTTP client, Dio interceptors, base URL, and logging features are established prior to widget inflation or API calls.
+- **Fail-Fast Booting**: Ensures invalid parameters (e.g., malformed URL strings or timeouts) are identified immediately during app startup.
+- **Centralized Network Policies**: Establishes global policies for caching strategies, timeouts, and network log formatting across all app services.
 
-### Benefits of the `Like` Root Coordinator Widget ([like_root.dart](file:///home/ja5p3r/Projects/packages/like/lib/src/widgets/like_root.dart#L15-L48))
-- **Automated Connectivity Management**: Listens to device connectivity status changes and automatically alerts users with customizable connection toasts (online/offline).
-- **Dynamic Auth & Token Refresh Injection**: Links token suppliers (`getToken`), token refresh logic (`refreshToken`), and logout hooks (`onLogout`) to your application's state management (Provider, BLoC, Riverpod, etc.) dynamically.
-- **Developer HUD & Overlays (`devTool`)**: Easily injects developer dashboards, network log monitors, or debug HUDs over the entire app tree without modifying screen code.
-- **Separation of Concerns**: Keeps static network engine configuration in `bootstrap.dart` while placing reactive UI & auth bindings in `app.dart`.
+### Benefits of the `Like` Root Coordinator Widget
+- **Automatic Connectivity Listener**: Automatically listens to device connection changes and notifies users via built-in or custom UI toasts when going offline/online.
+- **Dynamic Auth & Token Refresh Injection**: Integrates token providers (`getToken`), refresh logic (`refreshToken`), and logout hooks (`onLogout`) seamlessly with state management solutions (Provider, BLoC, Riverpod).
+- **Developer & HUD Overlays (`devTool`)**: Wrap the entire application tree with network inspection panels, mock tools, or debug HUDs without altering screen code.
+- **Separation of Concerns**: Keeps low-level engine parameters (`LikeConfig`) separate from high-level UI lifecycle management (`LikeAuthConfig`, `toastConfig`).
